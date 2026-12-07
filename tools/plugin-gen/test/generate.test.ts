@@ -300,6 +300,42 @@ describe("generation", () => {
     assert.doesNotMatch(queries, /extract (?:run|finalize)|--assessment\b/);
   });
 
+  test("visual completion requires opened frames, screenshots and a bounded range GET", () => {
+    const skill = readFileSync(path.join(repoRoot, "archdev/SKILL.md"), "utf8");
+    const visual = skill.split("## Verify rendered output before completion\n")[1]?.split("\n## ")[0];
+    assert.ok(visual, "the authoritative core skill owns visual completion");
+    for (const requirement of [
+      /Before reporting completion for visual work, inspect the rendered output/,
+      /HTTP success and MIME type alone are not visual\nverification/,
+      /frames near the beginning,\n  middle and end/,
+      /Open each image with an image-viewing tool and inspect it/,
+      /content must fill the intended frame/,
+      /For pages, capture screenshots at the intended viewport sizes, open them/,
+      /report that verification gap rather\nthan claiming visual completion/,
+      /ffprobe -v error -show_entries format=duration/,
+      /adjust the three timestamps for the actual video/,
+      /mktemp -d "\$\{TMPDIR:\?\}\/archdev-visual\.XXXXXX"/,
+      /actual bounded GET\nRange request/,
+      /--max-time 20/,
+      /--max-filesize 1024 --range 0-1023/,
+      /--dump-header "\$visual_dir\/range\.headers" --output "\$visual_dir\/range\.bin"/,
+      /Require curl to succeed, final status `206`/,
+      /Content-Range: bytes 0-1023\/N.*numeric total `N` greater than 1023/,
+      /exactly 1,024 response-body bytes/,
+      /A `200` means the range was ignored/,
+      /HEAD or\n`Accept-Ranges` alone does not prove range serving/,
+      /does\nnot replace opening and inspecting the rendered frames and screenshots/,
+    ]) assert.match(visual, requirement);
+    for (const [timestamp, name] of [[1, "beginning"], [6, "middle"], [11, "end"]]) {
+      assert.ok(visual.includes(`ffmpeg -nostdin -n -ss ${timestamp} -i "$video" -frames:v 1 "$visual_dir/${name}.png"`));
+    }
+    assert.doesNotMatch(visual, /curl[^\n]*(?:--head\b|-I\b)/);
+    for (const harness of HARNESSES) {
+      const text = byPath.get(`${ADAPTERS[harness].root}/skills/archdev/SKILL.md`)?.content.toString("utf8");
+      assert.equal(text, skill, `${harness} receives the visual completion guidance unchanged`);
+    }
+  });
+
   test("PR completion requires current-head CI, server risk and rule follow-through in the existing skill", () => {
     const skill = readFileSync(path.join(repoRoot, "archdev/SKILL.md"), "utf8");
     const completion = skill.split("## Pull Requests\n")[1]?.split("\n## ")[0];
