@@ -20,6 +20,60 @@ this skill.
 Three phases: Bootstrap → Map (when approved) → Monitor. Each has an agent
 reference with the concrete commands.
 
+## Verify rendered output before completion
+
+Before reporting completion for visual work, inspect the rendered output—not
+just source files or metadata. HTTP success and MIME type alone are not visual
+verification.
+
+- For videos, use `ffmpeg` to extract representative frames near the beginning,
+  middle and end. Open each image with an image-viewing tool and inspect it:
+  content must fill the intended frame, with the expected composition, legible
+  text, and no unintended blank areas, cropping, stretching or letterboxing.
+  A successful encode or extracted file alone does not prove this.
+- For pages, capture screenshots at the intended viewport sizes, open them and
+  inspect the rendered layout and media for the same framing problems. Do not
+  treat a successful page fetch as a screenshot check.
+
+Example for a local 12-second video; use `ffprobe` to check the duration and
+adjust the three timestamps for the actual video. Keep them inside its duration.
+Set `TMPDIR` to an existing writable scratch directory if it is unset.
+
+```sh
+video='./output.mp4'
+visual_dir="$(mktemp -d "${TMPDIR:?}/archdev-visual.XXXXXX")"
+ffprobe -v error -show_entries format=duration \
+  -of default=noprint_wrappers=1:nokey=1 "$video"
+ffmpeg -nostdin -n -ss 1 -i "$video" -frames:v 1 "$visual_dir/beginning.png"
+ffmpeg -nostdin -n -ss 6 -i "$video" -frames:v 1 "$visual_dir/middle.png"
+ffmpeg -nostdin -n -ss 11 -i "$video" -frames:v 1 "$visual_dir/end.png"
+```
+
+Open all three PNGs and the page screenshots; do not stop at creating them. If
+capture or image viewing is unavailable, report that verification gap rather
+than claiming visual completion.
+
+For served video, also verify byte-range support with an actual bounded GET
+Range request. For a video larger than 1,024 bytes, use its approved preview
+URL below (no upload or publication is needed):
+
+```sh
+video_url='http://127.0.0.1:3000/output.mp4'
+curl --fail --silent --show-error --location --max-time 20 \
+  --max-filesize 1024 --range 0-1023 \
+  --dump-header "$visual_dir/range.headers" --output "$visual_dir/range.bin" \
+  --write-out '%{http_code}\n' "$video_url"
+cat "$visual_dir/range.headers"
+wc -c < "$visual_dir/range.bin"
+```
+
+Require curl to succeed, final status `206`, a valid final-response
+`Content-Range: bytes 0-1023/N` with numeric total `N` greater than 1023, and
+exactly 1,024 response-body bytes. A `200` means the range was ignored; the
+size limit prevents saving an entire large video in that case. HEAD or
+`Accept-Ranges` alone does not prove range serving. This transport check does
+not replace opening and inspecting the rendered frames and screenshots.
+
 ## Pull Requests
 
 For visual/UI changes, include screenshots or a short recording in the PR
